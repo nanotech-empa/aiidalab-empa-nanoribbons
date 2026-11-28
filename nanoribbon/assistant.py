@@ -95,6 +95,7 @@ def create_panel(page, namespace):
         for name in (
             "output",
             "submit_out",
+            "spin_info",
             "info",
             "unfolding_status",
             "submission_links",

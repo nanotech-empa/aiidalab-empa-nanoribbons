@@ -87,6 +87,13 @@ checkpoints. Native termination or Finished0 alone is not scientific PASS.
    the resource controls and effective allocation described above. Blank spin
    lists must keep the unpolarized C/H model. Do not reinterpret numeric kind
    suffixes as new chemical elements.
+   U and D are one-based atom numbers separated by whitespace. An inclusive
+   range such as `2..4` selects atoms 2, 3 and 4. A site may be assigned to
+   only one direction. For this fixture test U = 999, D = 0, a descending
+   range and malformed text. Each must identify the field and disable
+   **Submit**. Correct to U = 1 and D = 12 and verify re-enablement. Load
+   a smaller structure and verify that its own initial tags and bounds apply.
+   Blank lists on an untagged structure keep the unpolarized model.
 3. Inspect missing structure/code/family, short calculation name and invalid spin
    drafts without submitting them. Record actual validation and absent help.
    An invalid spin edit must not rename or alter an unrelated stored structure.
