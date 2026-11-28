@@ -96,8 +96,13 @@ checkpoints. Native termination or Finished0 alone is not scientific PASS.
    **Submit**. Correct to U = 1 and D = 12 and verify re-enablement. Load
    a smaller structure and verify that its own initial tags and bounds apply.
    Blank lists on an untagged structure keep the unpolarized model.
-3. Inspect missing structure/code/family, short calculation name and invalid spin
-   drafts without submitting them. Record actual validation and absent help.
+3. Use a valid structure, pseudo family and all three codes. Type a calculation
+   name of one, two, then three characters. Submit becomes available at three.
+   In each QE selector choose **Select a code…**, observe the named warning
+   and restore that code. Clear several requirements together and check that
+   all messages are visible. Correct them one by one. A missing structure or
+   pseudo family, or an invalid spin selection, must still block submission.
+   The assistant reads the same diagnostics and execution button state.
    An invalid spin edit must not rename or alter an unrelated stored structure.
    The existing spin-mismatch callback can create a new tagged structure and
    rename its selected source; exercise that path only on an owned disposable

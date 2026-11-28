@@ -103,6 +103,8 @@ def create_panel(page, namespace):
         for name in (
             "output",
             "submit_out",
+            "required_info",
+            "pseudo_info",
             "spin_info",
             "info",
             "unfolding_status",
