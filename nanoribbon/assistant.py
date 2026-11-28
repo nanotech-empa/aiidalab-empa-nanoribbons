@@ -28,6 +28,14 @@ def make_structure_manager(*args, **kwargs):
     import aiidalab_widgets_empa as awe
 
     manager = awb.StructureManagerWidget(*args, **kwargs)
+
+    def sync_reselected_node(_):
+        # ASE equality ignores tags. For an equal geometry the manager resets
+        # its history but skips the structure observer that selects the node.
+        if manager.structure is not None and not manager.history:
+            manager._sync_structure_node()
+
+    manager.observe(sync_reselected_node, names="input_structure")
     kinds = (
         ("file", awb.StructureUploadWidget),
         ("database", awb.StructureBrowserWidget),

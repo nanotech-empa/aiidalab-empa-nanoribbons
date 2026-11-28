@@ -88,3 +88,23 @@ def test_invalid_programmatic_retag_has_no_node_and_valid_kinds_match_qe(
     assert [
         params["starting_magnetization"][k] for k in result.get_site_kindnames()
     ] == [1.0] + [0.0] * 10 + [-1.0]
+
+
+def test_equal_geometry_selection_uses_current_node_and_tags(aiida_profile_clean):
+    from aiidalab_widgets_base import StructureUploadWidget
+    from ase import Atoms
+
+    from nanoribbon.assistant import make_structure_manager
+
+    manager = make_structure_manager(
+        importers=[StructureUploadWidget()], storable=False, node_class="StructureData"
+    )
+    atoms = Atoms("CC", positions=[[0, 0, 0], [1.42, 0, 0]], cell=[4, 8, 8], pbc=True)
+    plain = orm.StructureData(ase=atoms).store()
+    atoms.set_tags([1, 2])
+    magnetic = orm.StructureData(ase=atoms).store()
+    for node, tags in [(plain, [0, 0]), (magnetic, [1, 2]), (plain, [0, 0])]:
+        manager.input_structure = node
+        assert manager.structure.get_tags().tolist() == tags
+        assert manager.structure_node.uuid == node.uuid
+        assert manager.structure_node.get_ase().get_tags().tolist() == tags
