@@ -67,19 +67,25 @@ class BandsViewerWidget(ipw.VBox):
         self.num_export_bands = kwargs.pop("num_export_bands")
 
         # Always make the array 3-dimensional.
-        nptk_ks = 12  # this is hardcoded in bands_lowres for the moment
         if self.bands_array.ndim == 2:
             self.bands_array = self.bands_array[None, :, :]
         self.eff_mass_parabolas = []
 
-        layout = ipw.Layout(padding="5px", margin="0px")
+        band_kpoints = self.bands_array.shape[1]
+        orbital_kpoints = kwargs.pop("orbital_kpoints", band_kpoints)
+        if orbital_kpoints < 1 or band_kpoints < 1:
+            raise ValueError(
+                "Band and orbital grids must each contain at least one k-point."
+            )
+        largest_odd_fit = band_kpoints if band_kpoints % 2 else band_kpoints - 1
         layout = ipw.Layout(padding="5px", margin="0px", width="auto")
 
         # Slider to control how many points of the band to use for parabolic fit.
         self.efm_fit_slider = ipw.IntSlider(
             description="Eff. mass fit",
             min=3,
-            max=max(3, min(15, (self.bands_array.shape[-2] - 1) // 2 * 2 + 1)),
+            max=max(3, min(15, largest_odd_fit)),
+            disabled=band_kpoints < 3,
             step=2,
             continuous_update=False,
             layout=layout,
@@ -98,7 +104,7 @@ class BandsViewerWidget(ipw.VBox):
         kpoint_slider = ipw.IntSlider(
             description="k-point",
             min=1,
-            max=nptk_ks,
+            max=orbital_kpoints,
             readout_format="d",
             continuous_update=False,
             layout=layout,
@@ -254,9 +260,10 @@ class BandsViewerWidget(ipw.VBox):
                 )  # other columns the bands
                 fobj.write("\r")
             fobj.write("END\r")
-            fobj.write(
-                f'X SetScale/P x {0},{k_axis[1] - k_axis[0]},"", x1; SetScale y 0,0,"", x1\r'
-            )
+            if nkpoints > 1:
+                fobj.write(
+                    f'X SetScale/P x {0},{k_axis[1] - k_axis[0]},"", x1; SetScale y 0,0,"", x1\r'
+                )
             for idk in range(nbands):
                 fobj.write(
                     ('X SetScale/P x 0,1,"", y{0}; SetScale y 0,0,"", y{0}\r').format(
@@ -752,6 +759,7 @@ class NanoribbonShowWidget(ipw.VBox):
         self.selected_cube_files = []
         self.bands_viewer = BandsViewerWidget(
             bands=bands_calc.outputs.output_band,
+            orbital_kpoints=self.nkpoints_lowres,
             # Old AiiDA imports may preserve Dict-like nodes as generic Data nodes.
             # Reading attributes directly supports both legacy and native Dict nodes.
             nelectrons=int(
