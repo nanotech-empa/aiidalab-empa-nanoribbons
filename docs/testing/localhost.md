@@ -63,8 +63,10 @@ checkpoints. Native termination or Finished0 alone is not scientific PASS.
    from structural connectivity alone.
 4. In **Supercell**, set **nx = 2**, click **Replicate** once and require 24 atoms,
    doubled X length and unchanged transverse lengths. Another click repeats
-   the current structure rather than resetting it. Restore the 12 atom fixture
-   by a fresh import/session and verify coordinates before native preparation.
+   the current structure. In **From computer**, choose the same fixture again in
+   the same control. Check that 12 atoms return with the original elements,
+   coordinates, cell and periodicity. Repeat the replication and reload once.
+   Use **Download → Extended xyz** to compare the displayed structures.
    In Main exercise selection/move/undo and restore the exact fixture.
 5. Inspect supported viewer representations and structure export if offered.
    Check downloaded coordinates/cell/PBC. The manager is configured storable=False;
