@@ -63,8 +63,10 @@ checkpoints. Native termination or Finished0 alone is not scientific PASS.
    from structural connectivity alone.
 4. In **Supercell**, set **nx = 2**, click **Replicate** once and require 24 atoms,
    doubled X length and unchanged transverse lengths. Another click repeats
-   the current structure rather than resetting it. Restore the 12 atom fixture
-   by a fresh import/session and verify coordinates before native preparation.
+   the current structure. In **From computer**, choose the same fixture again in
+   the same control. Check that 12 atoms return with the original elements,
+   coordinates, cell and periodicity. Repeat the replication and reload once.
+   Use **Download → Extended xyz** to compare the displayed structures.
    In Main exercise selection/move/undo and restore the exact fixture.
 5. Inspect supported viewer representations and structure export if offered.
    Check downloaded coordinates/cell/PBC. The manager is configured storable=False;
@@ -87,8 +89,20 @@ checkpoints. Native termination or Finished0 alone is not scientific PASS.
    the resource controls and effective allocation described above. Blank spin
    lists must keep the unpolarized C/H model. Do not reinterpret numeric kind
    suffixes as new chemical elements.
-3. Inspect missing structure/code/family, short calculation name and invalid spin
-   drafts without submitting them. Record actual validation and absent help.
+   U and D are one-based atom numbers separated by whitespace. An inclusive
+   range such as `2..4` selects atoms 2, 3 and 4. A site may be assigned to
+   only one direction. For this fixture test U = 999, D = 0, a descending
+   range and malformed text. Each must identify the field and disable
+   **Submit**. Correct to U = 1 and D = 12 and verify re-enablement. Load
+   a smaller structure and verify that its own initial tags and bounds apply.
+   Blank lists on an untagged structure keep the unpolarized model.
+3. Use a valid structure, pseudo family and all three codes. Type a calculation
+   name of one, two, then three characters. Submit becomes available at three.
+   In each QE selector choose **Select a code…**, observe the named warning
+   and restore that code. Clear several requirements together and check that
+   all messages are visible. Correct them one by one. A missing structure or
+   pseudo family, or an invalid spin selection, must still block submission.
+   The assistant reads the same diagnostics and execution button state.
    An invalid spin edit must not rename or alter an unrelated stored structure.
    The existing spin-mismatch callback can create a new tagged structure and
    rename its selected source; exercise that path only on an owned disposable
