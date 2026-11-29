@@ -57,6 +57,8 @@ class BandsViewerWidget(ipw.VBox):
             bands_node = orm.load_node(bands_node.uuid)
         self.bands_array = bands_node.get_bands()
         self.structure = StructureSnapshot.from_data(kwargs.pop("structure"))
+        self.k_axis, self.fit_error = self._band_axis(bands_node)
+        self.fit_status = ipw.HTML()
         self.vacuum_level = kwargs.pop("vacuum_level")
         self.band_plots = []
         self.homo = kwargs.pop("homo")
@@ -77,7 +79,7 @@ class BandsViewerWidget(ipw.VBox):
         self.efm_fit_slider = ipw.IntSlider(
             description="Eff. mass fit",
             min=3,
-            max=15,
+            max=max(3, min(15, (self.bands_array.shape[-2] - 1) // 2 * 2 + 1)),
             step=2,
             continuous_update=False,
             layout=layout,
@@ -110,6 +112,7 @@ class BandsViewerWidget(ipw.VBox):
 
         boxes = [
             self.efm_fit_slider,
+            self.fit_status,
             band_selector,
             kpoint_slider,
             spin_selector,
@@ -129,6 +132,8 @@ class BandsViewerWidget(ipw.VBox):
         tl.dlink((spin_selector, "value"), (self, "selected_spin"))
         tl.dlink((view_3d, "value"), (self, "selected_3d"))
 
+        self.efm_fit_slider.observe(self._update_mass, names="value")
+
         # Display the orbital map also initially.
         self.on_band_change(_=None)
 
@@ -144,9 +149,8 @@ class BandsViewerWidget(ipw.VBox):
             max=center + 3.0,
         )
 
-        x_max = np.pi / self.structure.cell_lengths[0]
-
-        x_data = np.linspace(0.0, x_max, nkpoints)
+        x_data = self.k_axis
+        x_max = x_data[-1]
         y_datas = self.bands_array[ispin, :, :].transpose() - self.vacuum_level
 
         lines = bq.Lines(
@@ -182,7 +186,7 @@ class BandsViewerWidget(ipw.VBox):
             scales={"x": x_sc, "y": y_sc},
         )
         ax_x = bq.Axis(
-            label="kA^-1",
+            label="k (1/Angstrom)",
             scale=x_sc,
             grid_lines="solid",
             tick_format=".3f",
@@ -234,7 +238,7 @@ class BandsViewerWidget(ipw.VBox):
     def igor_bands(self, ispin):
         """Export the band structure in IGOR data format."""
         _, nkpoints, nbands = self.bands_array.shape
-        k_axis = np.linspace(0.0, np.pi / self.structure.cell_lengths[0], nkpoints)
+        k_axis = self.k_axis
         testio = io.StringIO()
         tosave = self.bands_array[ispin, :, :].transpose() - self.vacuum_level
 
@@ -273,61 +277,78 @@ class BandsViewerWidget(ipw.VBox):
         for ispin in range(nspins):
             self.band_plots[ispin].color = colors[ispin, :]
 
+        self._update_mass()
+
     @tl.observe("selected_spin")
     def on_spin_change(self, _=None):
-        """Highlight the selected spin channel."""
-        nspins, _, nbands = self.bands_array.shape
+        self.on_band_change()
 
-        colors = np.zeros((nspins, nbands))
-        colors[self.selected_spin * (nspins - 1), self.selected_band - 1] = 1.0
+    def _band_axis(self, bands):
+        """Read reciprocal distances from the same band calculation as the energies."""
+        n = self.bands_array.shape[-2]
+        try:
+            points = bands.get_kpoints(cartesian=True)
+        except (AttributeError, ValueError):
+            # Older BandsData may have fractional coordinates but no stored cell.
+            reciprocal = self.structure.get_ase().cell.reciprocal()
+            points = 2 * np.pi * bands.get_kpoints() @ reciprocal
+        steps = np.diff(points, axis=0)
+        lengths = np.linalg.norm(steps, axis=1)
+        axis = np.r_[0.0, np.cumsum(lengths)]
+        if n < 3 or len(axis) != n or not np.all(np.isfinite(axis)) or np.any(lengths <= 0):
+            return np.linspace(0, np.pi / self.structure.cell_lengths[0], n), (
+                "A fit requires distinct stored reciprocal coordinates."
+            )
+        if not np.allclose(steps / lengths[:, None], steps[0] / lengths[0]):
+            return axis, "A longitudinal mass requires a straight, monotonic k path."
+        if bands.units != "eV":
+            return axis, "A fit requires band energies in eV."
+        return axis, ""
 
-        for ispin in range(nspins):
-            self.band_plots[ispin].color = colors[ispin, :]
-
-    def calc_effective_mass(self, ispin):
-        """Compute effective mass."""
-        # m* = hbar^2*[d^2E/dk^2]^-1
-        hbar = const.value("Planck constant over 2 pi in eV s")
-        el_mass = const.m_e * 1e-20 / const.eV  # in eV*s^2/ang^2
-        _, nkpoints, _ = self.bands_array.shape
-        band = (
-            self.bands_array[ispin].transpose()[self.selected_band - 1]
-            - self.vacuum_level
-        )
-        k_axis = np.linspace(0.0, np.pi / self.structure.cell_lengths[0], nkpoints)
-
-        num_fit_points = self.efm_fit_slider.value
-
-        if np.amax(band) >= self.lumo:
-            # conduction band, let's search for effective electron mass (lowest point in energy)
-            parabola_ind = np.argmin(band)
+    def _update_mass(self, _=None):
+        if not self.eff_mass_parabolas:
+            return
+        for curve in self.eff_mass_parabolas:
+            curve.visible = False
+        if self.fit_error:
+            self.fit_status.value = self.fit_error
+            return
+        spin = self.selected_spin if len(self.eff_mass_parabolas) > 1 else 0
+        energy = self.bands_array[spin, :, self.selected_band - 1] - self.vacuum_level
+        midgap = (self.homo + self.lumo) / 2
+        if np.all(energy <= midgap):
+            edge = np.argmax(energy)
+            sign = -1
+        elif np.all(energy >= midgap):
+            edge = np.argmin(energy)
+            sign = 1
         else:
-            # valence band, effective hole mass (highest point in energy)
-            parabola_ind = np.argmax(band)
-
-        # extend band and k values to neighbouring regions
-        band_ext = np.concatenate([np.flip(band, 0)[:-1], band, np.flip(band, 0)[1:]])
-        k_vals_ext = np.concatenate(
-            [-np.flip(k_axis, 0)[:-1], k_axis, k_axis[-1] + k_axis[1:]]
+            self.fit_status.value = "No unique valence or conduction edge for this band."
+            return
+        count = self.efm_fit_slider.value
+        start = np.clip(edge - count // 2, 0, len(energy) - count)
+        x = self.k_axis[start : start + count]
+        y = energy[start : start + count]
+        delta = x - self.k_axis[edge]
+        coefficients = np.polyfit(delta, y, 2)
+        curvature = 2 * coefficients[0]
+        if np.ptp(y) < 1e-12 or sign * curvature <= 0:
+            self.fit_status.value = "No resolved curvature of the expected sign in this window."
+            return
+        mass = const.hbar**2 / (const.m_e * const.eV * 1e-20 * curvature)
+        fitted = np.polyval(coefficients, delta)
+        rms = np.sqrt(np.mean((y - fitted) ** 2))
+        curve = self.eff_mass_parabolas[spin]
+        curve.x = np.linspace(x[0], x[-1], 65)
+        curve.y = np.polyval(coefficients, curve.x - self.k_axis[edge])
+        curve.visible = True
+        self.fit_status.value = (
+            f"Signed band mass {mass:+.5f} mₑ · Band {self.selected_band} · "
+            f"{count} points · k = {x[0]:.5f}–{x[-1]:.5f} Å⁻¹ · "
+            f"RMS residual {rms * 1000:.5f} meV"
         )
-
-        # define fitting region
-        i_min = parabola_ind - int(np.ceil(num_fit_points / 2.0)) + len(band)
-        i_max = parabola_ind + int(np.floor(num_fit_points / 2.0)) + len(band)
-
-        fit_energies = band_ext[i_min:i_max]
-        fit_kvals = k_vals_ext[i_min:i_max]
-
-        parabola_fit = np.polyfit(fit_kvals, fit_energies, 2)
-
-        meff = hbar**2 / (2 * parabola_fit[0]) / el_mass
-
-        # restrict fitting values to "main region"
-        main_region_mask = (fit_kvals >= k_axis[0]) & (fit_kvals <= k_axis[-1])
-        fit_energies = fit_energies[main_region_mask]
-        fit_kvals = fit_kvals[main_region_mask]
-
-        return meff, parabola_fit, fit_kvals, fit_energies
+        if count == 3:
+            self.fit_status.value += " (three points determine a quadratic exactly)"
 
 
 class CubeArrayData3dViewerWidget(ipw.VBox):

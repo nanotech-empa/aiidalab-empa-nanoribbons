@@ -99,6 +99,7 @@ def test_existing_image_downloads(monkeypatch, image_format, mime, signature):
 def test_bands_svg_button_exports_current_interactive_figure(monkeypatch, spin):
     widget = SimpleNamespace(
         bands_array=np.zeros((2, 3, 2)),
+        k_axis=np.linspace(0, np.pi / 2, 3),
         homo=-0.5,
         lumo=0.5,
         vacuum_level=0.0,
