@@ -162,8 +162,8 @@ def test_bands_widget_uses_plain_structure_and_band_data(
             np.testing.assert_allclose(data[:, 1:], values + spin)
             assert (", x1; SetScale" in igor) == (nk > 1)
         if nk == 1:
-            with pytest.raises(ValueError, match="at least three"):
-                widget.calc_effective_mass(0)
+            assert "distinct stored reciprocal coordinates" in widget.fit_status.value
+            assert not any(curve.visible for curve in widget.eff_mass_parabolas)
     finally:
         close_widgets(widget)
 
