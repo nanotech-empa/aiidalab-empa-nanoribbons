@@ -111,20 +111,28 @@ def test_read_legacy_cube_from_repository_bytes(aiida_profile_clean, aiida_local
     )
 
 
-def test_bands_widget_uses_plain_structure_and_band_data(aiida_profile_clean):
+@pytest.mark.parametrize(
+    ("nk", "orbital_points", "spin_channels"),
+    [(12, 4, 2), (12, 12, 1), (1, 1, 1), (4, 1, 1)],
+)
+def test_bands_widget_uses_plain_structure_and_band_data(
+    aiida_profile_clean, nk, orbital_points, spin_channels
+):
     structure = orm.StructureData(
         ase=Atoms("C", positions=[[0, 0, 0]], cell=[2, 8, 8], pbc=True)
     ).store()
     bands = orm.BandsData()
-    bands.set_kpoints(np.zeros((12, 3)))
+    bands.set_kpoints(np.zeros((nk, 3)))
     values = (
-        np.tile(np.array([-3, -2, -1, 1, 2, 3.0]), (12, 1))
-        + np.arange(12)[:, None] ** 2 * 0.01
+        np.tile(np.array([-3, -2, -1, 1, 2, 3.0]), (nk, 1))
+        + np.arange(nk)[:, None] ** 2 * 0.01
     )
-    bands.set_bands(values, units="eV")
+    stored_values = np.stack([values, values + 1]) if spin_channels == 2 else values
+    bands.set_bands(stored_values, units="eV")
     bands.store()
     widget = BandsViewerWidget(
         bands=bands,
+        orbital_kpoints=orbital_points,
         structure=structure,
         vacuum_level=0,
         homo=-1,
@@ -137,7 +145,25 @@ def test_bands_widget_uses_plain_structure_and_band_data(aiida_profile_clean):
         assert not any(isinstance(value, orm.Node) for value in vars(widget).values())
         np.testing.assert_array_equal(widget.bands_array[0], values)
         np.testing.assert_array_equal(widget.structure.cell_lengths, [2, 8, 8])
-        np.testing.assert_array_equal(bands.get_bands(), values)
+        np.testing.assert_array_equal(bands.get_bands(), stored_values)
+        slider = next(
+            child
+            for child in widget.children
+            if getattr(child, "description", "") == "k-point"
+        )
+        assert (slider.min, slider.max) == (1, orbital_points)
+        slider.value = orbital_points
+        assert widget.selected_kpoint == orbital_points
+        assert widget.efm_fit_slider.disabled == (nk < 3)
+        for spin in range(spin_channels):
+            igor = widget.igor_bands(spin)
+            rows = igor.split("BEGIN\r")[1].split("END\r")[0].splitlines()
+            data = np.array([row.split() for row in rows], dtype=float)
+            np.testing.assert_allclose(data[:, 1:], values + spin)
+            assert (", x1; SetScale" in igor) == (nk > 1)
+        if nk == 1:
+            assert "distinct stored reciprocal coordinates" in widget.fit_status.value
+            assert not any(curve.visible for curve in widget.eff_mass_parabolas)
     finally:
         close_widgets(widget)
 
