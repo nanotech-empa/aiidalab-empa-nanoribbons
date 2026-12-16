@@ -76,7 +76,7 @@ class WorkchainExceptedError(RuntimeError):
 class NanoribbonSearchWidget(ipw.VBox):
     STYLE = {"description_width": "120px"}
     LAYOUT = ipw.Layout(width="80%")
-    PREPROCESS_VERSION = 8.0
+    PREPROCESS_VERSION = 9.0
 
     def __init__(self, **kwargs):
         self.inp_pks = ipw.Text(
@@ -166,7 +166,14 @@ class NanoribbonSearchWidget(ipw.VBox):
             if "obsolete" not in n.extras:
                 n.set_extra("obsolete", False)
             try:
-                self.preprocess_one(n)
+                # Version 8 already indexed the bands and vacuum level. Refresh
+                # just the SCF geometry and quantities derived from its length.
+                refresh_geometry_only = (
+                    not do_all
+                    and n.base.extras.get("preprocess_version", None) == 8.0
+                    and n.base.extras.get("preprocess_successful", False)
+                )
+                self.preprocess_one(n, refresh_geometry_only=refresh_geometry_only)
                 n.set_extra("preprocess_successful", True)
                 n.set_extra("preprocess_version", self.PREPROCESS_VERSION)
                 print(f"Preprocessed PK {n.id}")
@@ -178,7 +185,7 @@ class NanoribbonSearchWidget(ipw.VBox):
                 print(f"Failed to preprocess PK {n.id}: {e}")
         return num_preprocessed
 
-    def preprocess_one(self, workcalc):
+    def preprocess_one(self, workcalc, *, refresh_geometry_only=False):
         """This function extracts the relevant information about a work chain and puts into extras."""
 
         def get_calc_by_label(workcalc, label):
@@ -194,15 +201,32 @@ class NanoribbonSearchWidget(ipw.VBox):
 
         if workcalc.exit_status or workcalc.is_excepted:
             raise WorkchainExceptedError(workcalc)
+        scf_calc = get_calc_by_label(workcalc, "scf")
+        # The SCF uses the final vc-relax structure or the submitted fixed cell.
+        scf_structure = scf_calc.inputs.structure
+        atoms = scf_structure.get_ase()
+        cellx = float(atoms.cell.lengths()[0])
+        parameters = scf_calc.outputs.output_parameters.base.attributes
+        abs_mag = parameters.get("absolute_magnetization", 0.0)
+        total_mag = parameters.get("total_magnetization", 0.0)
+        workcalc.base.extras.set_many(
+            {
+                "opt_structure_uuid": scf_structure.uuid,
+                "opt_structure_pk": scf_structure.pk,
+                "cellx": cellx,
+                "absolute_magnetization_per_angstr": abs_mag / cellx,
+                "total_magnetization_per_angstr": total_mag / cellx,
+                "thumbnail": self.render_thumbnail(atoms),
+            }
+        )
+        if refresh_geometry_only:
+            return
+
         # Formula and description.
         structure = workcalc.inputs.structure
         ase_struct = structure.get_ase()
         workcalc.set_extra("formula", ase_struct.get_chemical_formula())
         workcalc.set_extra("structure_description", structure.description)
-
-        # Thumbnail.
-        thumbnail = self.render_thumbnail(ase_struct)
-        workcalc.set_extra("thumbnail", thumbnail)
 
         # Ensure all steps succeed.
         all_steps = [
@@ -217,7 +241,7 @@ class NanoribbonSearchWidget(ipw.VBox):
         ]
 
         if "optimize_cell" in workcalc.inputs:
-            if not workcalc.inputs.optimize_cell.value:
+            if not workcalc.inputs.optimize_cell.base.attributes.get("value"):
                 all_steps = [
                     "scf",
                     "export_hartree",
@@ -250,27 +274,12 @@ class NanoribbonSearchWidget(ipw.VBox):
                 print(f"Calculation {label} did not print JOB DONE.")
 
         # Energies.
-        scf_calc = get_calc_by_label(workcalc, "scf")
-        assert scf_calc.res["fermi_energy_units"] == "eV"
-        fermi_energy = scf_calc.res["fermi_energy"]
-        assert scf_calc.res["energy_units"] == "eV"
-        workcalc.set_extra("total_energy", scf_calc.res["energy"])
-        workcalc.set_extra("opt_structure_uuid", scf_calc.inputs.structure.uuid)
-        workcalc.set_extra("opt_structure_pk", scf_calc.inputs.structure.pk)
-
-        # Magnetization.
-        res = scf_calc.outputs.output_parameters
-        abs_mag = res.get_attribute("absolute_magnetization", 0.0)
-        workcalc.set_extra(
-            "absolute_magnetization_per_angstr", abs_mag / ase_struct.cell[0, 0]
-        )
-        tot_mag = res.get_attribute("total_magnetization", 0.0)
-        workcalc.set_extra(
-            "total_magnetization_per_angstr", tot_mag / ase_struct.cell[0, 0]
-        )
-        energy = res.get_attribute("energy", 0.0)
+        assert parameters.get("fermi_energy_units") == "eV"
+        fermi_energy = parameters.get("fermi_energy")
+        assert parameters.get("energy_units") == "eV"
+        energy = parameters.get("energy")
+        workcalc.set_extra("total_energy", energy)
         workcalc.set_extra("energy", energy)
-        workcalc.set_extra("cellx", ase_struct.cell[0, 0])
 
         # HOMO, LUMO, and Gap.
         bands_calc = get_calc_by_label(workcalc, "bands")
